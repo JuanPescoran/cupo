@@ -16,7 +16,10 @@ server.on('error', (error) => {
 
 server.listen(port, host, () => {
   console.log(`Cupo está en http://localhost:${port}`);
-  if (host !== '0.0.0.0') return;
+  if (host !== '0.0.0.0') {
+    if (!process.env.PUBLIC_URL) console.log('Los enlaces solo sirven en esta computadora. Para tu red, mira «Arrancar» en el README.');
+    return;
+  }
   console.log('Para que los enlaces sirvan a otras personas de tu red, abre Cupo con una de estas direcciones:');
   for (const net of Object.values(networkInterfaces()).flat()) {
     if (net?.family === 'IPv4' && !net.internal) console.log(`  http://${net.address}:${port}`);

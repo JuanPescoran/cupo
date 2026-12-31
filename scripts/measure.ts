@@ -20,7 +20,7 @@ const dir = mkdtempSync(join(tmpdir(), 'cupo-medir-'));
 const db = openDatabase(join(dir, 'cupo.db'));
 const owner = await register(db, 'medir@example.com', 'una frase larga para medir');
 // Para «capacity» casi todos esperan; en el resto, la mitad está dentro.
-const capacity = operation === 'capacity' ? 1 : Math.max(1, Math.floor(n / 2));
+const capacity = operation === 'capacity' ? 1 : Math.min(10_000, Math.max(1, Math.floor(n / 2)));
 const id = createWorkshop(db, owner, { name: 'Medición', startsAt: '2027-03-05T18:30', capacity: String(capacity) });
 const { code } = ownedWorkshop(db, owner, id)!;
 const first = randomToken();

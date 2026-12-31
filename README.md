@@ -98,4 +98,5 @@ Guarda una copia en `backups/`, aunque la aplicación esté en uso. Para restaur
 - Quien pierde su enlace personal no puede recuperarlo.
 - No hay recuperación de clave, ni edición o borrado de talleres.
 - La fecha y hora se muestran tal como se escribieron, sin zonas horarias. La inscripción no se cierra sola al pasar la fecha.
+- Los límites de inscripciones (60 por minuto) y de cuentas nuevas (20 por hora) son por dirección IP: detrás de un proxy, todos comparten la misma.
 - Los límites de intentos viven en memoria. Diez claves malas seguidas bloquean esa cuenta 15 minutos.
