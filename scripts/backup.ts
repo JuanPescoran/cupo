@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { logFailure } from '../src/log.ts';
@@ -13,6 +13,8 @@ try {
   const db = new DatabaseSync(source, { readOnly: true, timeout: 5000 });
   db.prepare('VACUUM INTO ?').run(target);
   db.close();
+  // La copia trae correos y hashes de claves: mismos permisos que la base.
+  chmodSync(target, 0o600);
   console.log(`Respaldo guardado en ${target}`);
 } catch (error) {
   logFailure(`respaldar ${source} en ${target}`, error);

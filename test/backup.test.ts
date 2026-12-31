@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as path } from 'node:path';
 import { test } from 'node:test';
@@ -35,4 +35,20 @@ test('si no hay base que respaldar, falla y lo dice', (t) => {
   assert.equal(run.status, 1);
   assert.match(run.stderr, /ERROR respaldar/);
   assert.ok(!existsSync(env.DB_PATH));
+});
+
+// La base se guarda con 0600 y su copia, que trae lo mismo, debe quedar igual de protegida.
+test('la copia solo la puede leer su dueño, aunque la carpeta de respaldos ya existiera', async (t) => {
+  const dir = mkdtempSync(path(tmpdir(), 'cupo-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, DB_PATH: path(dir, 'cupo.db'), BACKUP_DIR: path(dir, 'copias') };
+  openDatabase(env.DB_PATH).close();
+  mkdirSync(env.BACKUP_DIR);
+  chmodSync(env.BACKUP_DIR, 0o755);
+  const previous = process.umask(0o022);
+  t.after(() => process.umask(previous));
+  execFileSync(process.execPath, [script], { env });
+
+  const [copy] = readdirSync(env.BACKUP_DIR);
+  assert.equal(statSync(path(env.BACKUP_DIR, copy!)).mode & 0o777, 0o600);
 });

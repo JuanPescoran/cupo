@@ -3,7 +3,19 @@ import { test } from 'node:test';
 import { authenticate, createSession, deleteSession, register, sessionUser } from '../src/accounts.ts';
 import { openDatabase } from '../src/db.ts';
 import { randomToken } from '../src/security.ts';
-import { cancel, changeCapacity, enroll, findTicket, ownedWorkshop, pageOfEnrollments } from '../src/workshops.ts';
+import {
+  allEnrollments,
+  cancel,
+  changeCapacity,
+  createWorkshop,
+  enroll,
+  findTicket,
+  listWorkshops,
+  ownedWorkshop,
+  PAGE_SIZE,
+  pageOfEnrollments,
+  publicWorkshop,
+} from '../src/workshops.ts';
 import { join, PASSWORD, workshopWith } from './helpers.ts';
 
 const state = (db: ReturnType<typeof openDatabase>, token: string) => {
@@ -135,4 +147,66 @@ test('rechaza datos que no tienen sentido', async () => {
   ];
   for (const input of bad) assert.throws(() => enroll(db, code, { ...input, requestKey: randomToken() }));
   await assert.rejects(register(db, 'corta@example.com', '14 caracteres!'), /15/);
+});
+
+test('un enlace, código o formulario que no existe no inscribe ni cancela nada', async () => {
+  const { db, code } = await workshopWith(1);
+  const input = { name: 'Ana', email: 'ana@example.com', requestKey: randomToken() };
+  assert.deepEqual(enroll(db, randomToken(), input), { kind: 'not-found' });
+  assert.throws(() => enroll(db, code, { ...input, requestKey: 'corto' }), /venció/);
+  assert.equal(cancel(db, randomToken()), false);
+  assert.equal(findTicket(db, randomToken()), undefined);
+  assert.equal(publicWorkshop(db, randomToken()), undefined);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM enrollments').get()!.n, 0);
+});
+
+test('después de bajar los cupos, los movidos vuelven antes que quienes ya esperaban', async () => {
+  const { db, code, id, ownerId } = await workshopWith(2);
+  const tokens = ['ana', 'beto', 'caro'].map((who) => join(db, code, who)) as [string, string, string];
+  changeCapacity(db, ownerId, id, '1', 1);
+  cancel(db, tokens[0]);
+  assert.deepEqual(tokens.map((t) => state(db, t)), ['cancelled', 'confirmed', 'waiting 1']);
+});
+
+test('la lista se pagina de 50 en 50 y una página fuera de rango se ajusta', async () => {
+  const { db, code, id } = await workshopWith(100);
+  for (let i = 0; i < PAGE_SIZE + 1; i++) join(db, code, `p${i}`);
+  const page = (n: number) => pageOfEnrollments(db, id, 'confirmed', '', n);
+  assert.deepEqual([page(1).rows.length, page(2).rows.length, page(1).pages], [PAGE_SIZE, 1, 2]);
+  assert.equal(page(2).rows[0]!.name, `p${PAGE_SIZE}`);
+  for (const n of [0, -3, NaN]) assert.equal(page(n).page, 1);
+  assert.equal(page(99).page, 2);
+});
+
+test('la exportación ordena: dentro, en espera y cancelados, con la fecha de cancelación', async () => {
+  const { db, code, id } = await workshopWith(1);
+  const [ana] = ['ana', 'beto', 'caro'].map((who) => join(db, code, who)) as [string];
+  cancel(db, ana);
+  const rows = allEnrollments(db, id);
+  assert.deepEqual(rows.map((r) => [r.name, r.status]), [['beto', 'confirmed'], ['caro', 'waiting'], ['ana', 'cancelled']]);
+  assert.ok(rows[2]!.cancelledAt && !rows[0]!.cancelledAt);
+});
+
+test('los talleres se listan por fecha y un mismo correo puede ir a varios', async () => {
+  const { db, code, id, ownerId } = await workshopWith(1);
+  const earlier = createWorkshop(db, ownerId, { name: 'Antes', startsAt: '2027-01-01T09:00', capacity: '1' });
+  join(db, code, 'ana');
+  join(db, ownedWorkshop(db, ownerId, earlier)!.code, 'ana');
+  assert.deepEqual(listWorkshops(db, ownerId).map((w) => [w.id, w.confirmed]), [[earlier, 1], [id, 1]]);
+});
+
+test('no se repiten cuentas aunque el correo cambie de mayúsculas', async () => {
+  const db = openDatabase(':memory:');
+  await register(db, 'org@example.com', PASSWORD);
+  await assert.rejects(register(db, ' ORG@example.com ', PASSWORD), /No se pudo crear la cuenta/);
+});
+
+test('doble clic al volver a inscribirse con el mismo formulario lleva al mismo enlace', async () => {
+  const { db, code } = await workshopWith(1);
+  const key = randomToken();
+  const input = { name: 'ana', email: 'ana@example.com', requestKey: key };
+  cancel(db, join(db, code, 'ana', key));
+  const first = enroll(db, code, input);
+  assert.equal(first.kind, 'ok');
+  assert.deepEqual(enroll(db, code, input), first);
 });

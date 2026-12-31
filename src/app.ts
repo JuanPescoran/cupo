@@ -50,7 +50,7 @@ interface Context {
 type Handler = (context: Context) => void | Promise<void>;
 
 export function createApp(db: Db, options: Options = {}): RequestListener {
-  const publicUrl = options.publicUrl?.replace(/\/+$/, '');
+  const publicUrl = options.publicUrl?.replace(/\/+$/, '') || undefined;
   const publicHost = publicUrl ? new URL(publicUrl).host : undefined;
   const secure = publicUrl?.startsWith('https:') ? '; Secure' : '';
   const sessionCookie = (value: string, maxAge: number) =>

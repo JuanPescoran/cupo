@@ -180,3 +180,129 @@ test('peticiones raras reciben un error claro y no tumban el servidor', async (t
   res.resume();
   assert.equal((await app.get(share)).status, 200);
 });
+
+test('registro y entrada muestran el error y conservan el correo; entrar bien abre el panel', async (t) => {
+  const app = await start(t);
+  const weak = await app.post('/registro', { email: 'org@example.com', password: 'corta' });
+  assert.equal(weak.status, 400);
+  assert.match(await weak.text(), /al menos 15 caracteres/);
+  await app.organizer();
+  const again = await app.post('/registro', { email: 'org@example.com', password: PASSWORD });
+  assert.equal(again.status, 400);
+  assert.match(await again.text(), /value="org@example.com"/);
+  assert.equal(again.headers.getSetCookie().length, 0);
+
+  const login = await app.post('/entrar', { email: ' ORG@example.com ', password: PASSWORD });
+  assert.equal(login.headers.get('location'), '/panel');
+  const cookie = login.headers.getSetCookie()[0]!.split(';')[0]!;
+  assert.equal((await app.get('/', cookie)).headers.get('location'), '/panel');
+  assert.equal((await app.get('/')).headers.get('location'), '/entrar');
+});
+
+test('entrar bien reinicia la cuenta de intentos', async (t) => {
+  const app = await start(t, { limits: { loginsPer15Minutes: 2 } });
+  await app.organizer();
+  const attempt = (password: string) => app.post('/entrar', { email: 'org@example.com', password });
+  for (const [password, status] of [['mala', 401], [PASSWORD, 303], ['mala', 401], ['mala', 401], ['mala', 429]] as const) {
+    assert.equal((await attempt(password)).status, status);
+  }
+});
+
+test('frena las cuentas nuevas y las inscripciones seguidas desde una dirección', async (t) => {
+  const app = await start(t, { limits: { signupsPerHour: 1, enrollmentsPerMinute: 1 } });
+  const { share } = await app.organizer();
+  assert.equal((await app.post('/registro', { email: 'b@example.com', password: PASSWORD })).status, 429);
+  assert.equal((await app.enroll(share, 'ana')).status, 303);
+  assert.equal((await app.enroll(share, 'beto')).status, 429);
+});
+
+test('los errores al inscribirse se explican y conservan lo escrito', async (t) => {
+  const app = await start(t);
+  const { share } = await app.organizer();
+  await app.enroll(share, 'ana');
+  const duplicate = await app.enroll(share, 'ana');
+  assert.equal(duplicate.status, 409);
+  assert.match(await duplicate.text(), /ya está inscrito[\s\S]*value="ana@example.com"/);
+  const invalid = await app.post(share, { name: 'Beto', email: 'mal', requestKey: await app.requestKey(share) });
+  assert.equal(invalid.status, 400);
+  assert.match(await invalid.text(), /correo válido[\s\S]*value="Beto"/);
+
+  const unknown = `/t/${'a'.repeat(43)}`;
+  const data = { name: 'x', email: 'x@example.com', requestKey: 'a'.repeat(43) };
+  assert.equal((await app.get(unknown)).status, 404);
+  assert.equal((await app.post(unknown, data)).status, 404);
+  assert.equal((await app.post(unknown, { ...data, email: 'mal' })).status, 404);
+  assert.equal((await app.post(`/mi/${'a'.repeat(43)}/cancelar`, {})).status, 404);
+});
+
+test('crear un taller o cambiar cupos con datos malos muestra el error y no cambia nada', async (t) => {
+  const app = await start(t);
+  const { cookie, panel } = await app.organizer();
+  const bad = await app.post('/panel/talleres', { name: 'Telar', startsAt: '2027-02-30T10:00', capacity: '3' }, cookie);
+  assert.equal(bad.status, 400);
+  assert.match(await bad.text(), /fecha y hora válidas[\s\S]*value="Telar"/);
+  const capacity = await app.post(`${panel}/cupos`, { capacity: '0' }, cookie);
+  assert.equal(capacity.status, 400);
+  assert.match(await capacity.text(), /Los cupos van de 1/);
+  assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM workshops').get()!.n, 1);
+  assert.match(await (await app.get(panel, cookie)).text(), /0 de 2/);
+  assert.match(await (await app.get(`${panel}?guardado`, cookie)).text(), /Cupos actualizados/);
+});
+
+test('el panel pagina y sus enlaces conservan la búsqueda', async (t) => {
+  const app = await start(t);
+  const { cookie, panel, share } = await app.organizer('org@example.com', '100');
+  for (let i = 0; i < 51; i++) await app.enroll(share, `p${i}`);
+  const first = await (await app.get(`${panel}?q=example`, cookie)).text();
+  assert.match(first, /Página 1 de 2/);
+  assert.match(first, /href="[^"]*q=example&amp;pd=2&amp;pe=1&amp;pc=1"/);
+  const second = await (await app.get(`${panel}?pd=2`, cookie)).text();
+  assert.match(second, /start="51"[\s\S]*p50@example.com/);
+  assert.match(await (await app.get(`${panel}?q=nadie`, cookie)).text(), /Sin resultados/);
+});
+
+test('las rutas estáticas y HEAD responden', async (t) => {
+  const app = await start(t);
+  const css = await app.get('/estilos.css');
+  assert.match(css.headers.get('content-type')!, /text\/css/);
+  assert.equal((await app.get('/favicon.ico')).status, 204);
+  const head = await fetch(`${app.base}/entrar`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+});
+
+test('una falla interna responde 500 sin detalles y el registro no lleva el enlace personal', async (t) => {
+  const app = await start(t);
+  const { share } = await app.organizer();
+  const ticket = (await app.enroll(share, 'ana')).headers.get('location')!;
+  const log = t.mock.method(console, 'error', () => {});
+  app.db.close();
+  const res = await app.get(ticket);
+  assert.equal(res.status, 500);
+  assert.match(await res.text(), /Algo falló de nuestro lado/);
+  const written = log.mock.calls.map((c) => String(c.arguments[0])).join('\n');
+  assert.match(written, /ERROR GET/);
+  assert.ok(!written.includes(ticket.slice('/mi/'.length)));
+});
+
+test('una PUBLIC_URL vacía se trata como no puesta: el enlace para compartir lleva la dirección completa', async (t) => {
+  const app = await start(t, { publicUrl: '' });
+  const { cookie, panel } = await app.organizer();
+  const page = await (await app.get(panel, cookie)).text();
+  assert.match(page, /value="http:\/\/127\.0\.0\.1:\d+\/t\//);
+});
+
+test('con un solo cupo libre la página dice «Queda 1», en singular', async (t) => {
+  const app = await start(t);
+  const { share } = await app.organizer('org@example.com', '1');
+  assert.match(await (await app.get(share)).text(), /Queda 1 de 1 cupo\./);
+});
+
+test('la confirmación para bajar a un cupo lo dice en singular', async (t) => {
+  const app = await start(t);
+  const { cookie, panel, share } = await app.organizer();
+  await app.enroll(share, 'ana');
+  await app.enroll(share, 'beto');
+  const page = await (await app.post(`${panel}/cupos`, { capacity: '1' }, cookie)).text();
+  assert.doesNotMatch(page, /\b1 cupos\b/);
+});

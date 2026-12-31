@@ -92,12 +92,14 @@ export function enroll(db: Db, code: string, input: { name: string; email: strin
     if (!workshop) return { kind: 'not-found' };
 
     let token = sha256(`${input.requestKey}\n${workshop.id}\n${email}`);
+    // Si ese formulario ya sirvió para una inscripción que luego se canceló, toca el siguiente enlace de su serie:
+    // es nuevo, y otro envío del mismo formulario vuelve a llegar a él.
+    const cancelled = db.prepare("SELECT 1 FROM enrollments WHERE token_hash = ? AND status = 'cancelled'");
+    while (cancelled.get(sha256(token))) token = sha256(`${input.requestKey}\n${token}`);
     const active = db
       .prepare("SELECT token_hash FROM enrollments WHERE workshop_id = ? AND email = ? AND status <> 'cancelled'")
       .get(workshop.id, email) as { token_hash: string } | undefined;
     if (active) return active.token_hash === sha256(token) ? { kind: 'ok', token } : { kind: 'duplicate' };
-    // Si ese formulario ya sirvió para una inscripción que luego se canceló, se emite un enlace nuevo.
-    if (db.prepare('SELECT 1 FROM enrollments WHERE token_hash = ?').get(sha256(token))) token = randomToken();
 
     const status: Status = countConfirmed(db, workshop.id) < workshop.capacity ? 'confirmed' : 'waiting';
     db.prepare(
