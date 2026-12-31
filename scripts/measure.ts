@@ -21,7 +21,7 @@ const db = openDatabase(join(dir, 'cupo.db'));
 const owner = await register(db, 'medir@example.com', 'una frase larga para medir');
 // Para «capacity» casi todos esperan; en el resto, la mitad está dentro.
 const capacity = operation === 'capacity' ? 1 : Math.min(10_000, Math.max(1, Math.floor(n / 2)));
-const id = createWorkshop(db, owner, { name: 'Medición', startsAt: '2027-03-05T18:30', capacity: String(capacity) });
+const id = createWorkshop(db, owner, { name: 'Medición', startsAt: '2099-03-05T18:30', capacity: String(capacity) });
 const { code } = ownedWorkshop(db, owner, id)!;
 const first = randomToken();
 transaction(db, () => {
@@ -49,7 +49,7 @@ const operations: Record<string, () => Promise<Response>> = {
   cancel: () => post(`/mi/${first}/cancelar`, {}),
   panel: () => get(`/panel/talleres/${id}`),
   search: () => get(`/panel/talleres/${id}?q=persona+9`),
-  export: () => get(`/panel/talleres/${id}/lista.csv`),
+  export: () => get(`/panel/talleres/${id}/lista.xlsx`),
   capacity: () => post(`/panel/talleres/${id}/cupos`, { capacity: String(Math.min(n, 10_000)) }),
 };
 const run = operations[operation];

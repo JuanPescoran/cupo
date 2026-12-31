@@ -4,10 +4,13 @@ import { randomToken } from '../src/security.ts';
 import { createWorkshop, enroll, ownedWorkshop } from '../src/workshops.ts';
 
 export const PASSWORD = 'una frase larga de prueba';
+/** Siempre por venir: un taller que ya empezó no recibe a nadie. */
+export const NEXT_YEAR = new Date().getFullYear() + 1;
+export const STARTS_AT = `${NEXT_YEAR}-03-05T18:30`;
 
 export async function workshopWith(capacity: number, db: Db = openDatabase(':memory:')) {
   const ownerId = await register(db, `org-${randomToken()}@example.com`, PASSWORD);
-  const id = createWorkshop(db, ownerId, { name: 'Cerámica', startsAt: '2027-03-05T18:30', capacity: String(capacity) });
+  const id = createWorkshop(db, ownerId, { name: 'Cerámica', startsAt: STARTS_AT, capacity: String(capacity) });
   const { code } = ownedWorkshop(db, ownerId, id)!;
   return { db, ownerId, id, code };
 }

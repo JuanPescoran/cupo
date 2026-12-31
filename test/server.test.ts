@@ -49,7 +49,16 @@ test('si el puerto está ocupado, termina con error y lo dice', async (t) => {
   const env = { ...process.env, PORT: String((busy.address() as AddressInfo).port), HOST: '127.0.0.1', DB_PATH: join(temporary(t), 'cupo.db') };
   const run = spawnSync(process.execPath, [file('../src/server.ts')], { env, encoding: 'utf8', timeout: 20_000 });
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /ERROR abrir/);
+  assert.match(run.stderr, /^El puerto \d+ ya está en uso\. Prueba con otro/);
+});
+
+test('una variable mal escrita impide arrancar y dice cuál es', (t) => {
+  for (const [name, value] of [['PORT', 'hola'], ['PORT', '70000'], ['PUBLIC_URL', 'cupo.example']] as const) {
+    const env = { ...process.env, DB_PATH: join(temporary(t), 'cupo.db'), [name]: value };
+    const run = spawnSync(process.execPath, [file('../src/server.ts')], { env, encoding: 'utf8', timeout: 20_000 });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, new RegExp(`^${name} debe`));
+  }
 });
 
 test('el script de medición sigue funcionando con cada operación', { timeout: 120_000 }, (t) => {

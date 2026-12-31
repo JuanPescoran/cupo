@@ -16,7 +16,7 @@ import {
   pageOfEnrollments,
   publicWorkshop,
 } from '../src/workshops.ts';
-import { join, PASSWORD, workshopWith } from './helpers.ts';
+import { join, NEXT_YEAR, PASSWORD, workshopWith } from './helpers.ts';
 
 const state = (db: ReturnType<typeof openDatabase>, token: string) => {
   const ticket = findTicket(db, token)!;
@@ -189,7 +189,7 @@ test('la exportación ordena: dentro, en espera y cancelados, con la fecha de ca
 
 test('los talleres se listan por fecha y un mismo correo puede ir a varios', async () => {
   const { db, code, id, ownerId } = await workshopWith(1);
-  const earlier = createWorkshop(db, ownerId, { name: 'Antes', startsAt: '2027-01-01T09:00', capacity: '1' });
+  const earlier = createWorkshop(db, ownerId, { name: 'Antes', startsAt: `${NEXT_YEAR}-01-01T09:00`, capacity: '1' });
   join(db, code, 'ana');
   join(db, ownedWorkshop(db, ownerId, earlier)!.code, 'ana');
   assert.deepEqual(listWorkshops(db, ownerId).map((w) => [w.id, w.confirmed]), [[earlier, 1], [id, 1]]);

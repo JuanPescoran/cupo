@@ -19,7 +19,7 @@ const SECURITY_HEADERS = {
   'Cache-Control': 'no-store',
 };
 
-export function send(res: ServerResponse, status: number, type: string, body: string, headers: Record<string, string> = {}) {
+export function send(res: ServerResponse, status: number, type: string, body: string | Buffer, headers: Record<string, string> = {}) {
   res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': type, ...headers });
   res.end(body);
 }

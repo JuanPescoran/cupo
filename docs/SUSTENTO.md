@@ -21,7 +21,7 @@ Qué se aplicó, dónde y según qué. Las frases están copiadas de cada págin
 | Argon2id con 19 MiB, 2 pasadas, 1 hilo | `src/security.ts` | [OWASP: contraseñas](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) | «with a minimum configuration of 19 MiB of memory» |
 | Clave de 15 caracteres o más | `src/validation.ts` | [OWASP: autenticación](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) | «Require a minimum of 15 characters» |
 | Mismo mensaje si falla el correo o la clave | `src/app.ts` | [OWASP: autenticación](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) | «must respond with a generic error message regardless of whether» |
-| Intentos contados por cuenta | `src/app.ts` | [OWASP: autenticación](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) | «The counter of failed logins should be associated with the account itself» |
+| Intentos contados por dirección y cuenta, con un tope por dirección. OWASP pide contarlos solo por cuenta; aquí eso dejaría que cualquiera que sepa el correo bloquee al organizador | `src/app.ts` | decisión propia | |
 | Sesiones y enlaces de 256 bits aleatorios | `src/security.ts` | [OWASP: sesiones](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) | «with a size of at least 128 bits» |
 | Cookie `HttpOnly` y `SameSite=Lax` | `src/app.ts` | [OWASP: sesiones](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) | «Session cookies must explicitly set» |
 | Salir borra la sesión en el servidor | `src/accounts.ts` | [OWASP: sesiones](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) | «deleting a cookie alone does not invalidate a stolen copy» |
@@ -31,7 +31,7 @@ Qué se aplicó, dónde y según qué. Las frases están copiadas de cada págin
 | Cada taller se busca junto con su dueño; ajeno e inexistente dan 404 | `src/workshops.ts` | [OWASP: IDOR](https://cheatsheetseries.owasp.org/cheatsheets/Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.html) | «implement access control checks for each object that users try to access» |
 | CSP en todas las respuestas | `src/http.ts` | [OWASP: CSP](https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html) | «Send it in all HTTP responses, not just the index page» |
 | `Cache-Control: no-store` | `src/http.ts` | [OWASP: cabeceras](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html) | «for sensitive responses to prohibit storage in compliant HTTP caches» |
-| Celdas que parecen fórmula, como texto. La página de OWASP sobre CSV injection se mudó a un dominio que no se consultó | `src/csv.ts` | decisión propia | |
+| Celdas de texto en el `.xlsx`: un nombre que empieza con `=` nunca se ejecuta | `src/xlsx.ts` | decisión propia | |
 | Los registros llevan la ruta sin valores, nunca un enlace personal | `src/app.ts` | decisión propia | |
 
 ## Web y código
@@ -39,7 +39,7 @@ Qué se aplicó, dónde y según qué. Las frases están copiadas de cada págin
 | Qué se aplicó | Archivo | Guía | Frase |
 |---|---|---|---|
 | Redirección 303 después de cada envío | `src/http.ts` | [MDN: 303](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/303) | «The method to retrieve the redirected resource is always GET» |
-| CSV con líneas CRLF y comillas duplicadas | `src/csv.ts` | [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180) | «must be escaped by preceding it with another double quote» |
-| BOM y separador según el idioma del navegador, para Excel | `src/csv.ts` | decisión propia | |
+| `.xlsx` y no CSV: las columnas y las tildes no dependen de la región de Excel | `src/xlsx.ts` | decisión propia | |
+| Caracteres invisibles fuera de nombres y correos, para que un correo no pase por dos | `src/validation.ts` | decisión propia | |
 | TypeScript ejecutado por Node, sin compilar | `package.json` | [Node: TypeScript](https://nodejs.org/docs/latest-v24.x/api/typescript.html) | «Type stripping is enabled by default» |
 | Sin dependencias de ejecución ni JavaScript en el navegador | `package.json` | decisión propia | |

@@ -5,7 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { createApp, type Options } from '../src/app.ts';
 import { openDatabase } from '../src/db.ts';
-import { PASSWORD } from './helpers.ts';
+import { NEXT_YEAR, PASSWORD, STARTS_AT } from './helpers.ts';
+import { unzip } from './unzip.ts';
 
 async function start(t: TestContext, options: Options = {}) {
   const db = openDatabase(':memory:');
@@ -27,7 +28,7 @@ async function start(t: TestContext, options: Options = {}) {
   async function organizer(email = 'org@example.com', capacity = '2') {
     const signup = await post('/registro', { email, password: PASSWORD });
     const cookie = signup.headers.getSetCookie()[0]!.split(';')[0]!;
-    const created = await post('/panel/talleres', { name: 'Cerámica', startsAt: '2027-03-05T18:30', capacity }, cookie);
+    const created = await post('/panel/talleres', { name: 'Cerámica', startsAt: STARTS_AT, capacity }, cookie);
     const panel = created.headers.get('location')!;
     const share = /\/t\/[\w-]{43}/.exec(await (await get(panel, cookie)).text())![0];
     return { cookie, panel, share };
@@ -73,7 +74,7 @@ test('el panel, la descarga y los cambios de un taller son solo de su dueño', a
   const mine = await app.organizer('a@example.com');
   const other = await app.organizer('b@example.com');
 
-  for (const path of [mine.panel, `${mine.panel}/lista.csv`]) {
+  for (const path of [mine.panel, `${mine.panel}/lista.xlsx`]) {
     assert.equal((await app.get(path, other.cookie)).status, 404);
     assert.equal((await app.get(path)).headers.get('location'), '/entrar');
   }
@@ -140,7 +141,7 @@ test('detrás de https la cookie lleva Secure y los enlaces usan la dirección p
   const header = signup.headers.getSetCookie()[0]!;
   assert.match(header, /; Secure/);
   const cookie = header.split(';')[0]!;
-  const created = await app.post('/panel/talleres', { name: 'x', startsAt: '2027-03-05T18:30', capacity: '1' }, cookie, headers);
+  const created = await app.post('/panel/talleres', { name: 'x', startsAt: STARTS_AT, capacity: '1' }, cookie, headers);
   const page = await (await app.get(created.headers.get('location')!, cookie)).text();
   assert.match(page, /value="https:\/\/cupo\.example\/t\//);
 });
@@ -154,15 +155,51 @@ test('frena los intentos de clave sobre una misma cuenta', async (t) => {
   assert.equal((await app.post('/entrar', { email: 'org@example.com', password: PASSWORD })).status, 429);
 });
 
-test('la descarga es un CSV con BOM, con el separador del idioma y sin fórmulas', async (t) => {
+test('desde otra dirección no se puede dejar fuera al organizador', { skip: process.platform === 'darwin' }, async (t) => {
+  const app = await start(t, { limits: { loginsPer15Minutes: 3 } });
+  await app.organizer();
+  const fromElsewhere = async () => {
+    const body = new URLSearchParams({ email: 'org@example.com', password: 'mala' }).toString();
+    const headers = { origin: app.base, 'content-type': 'application/x-www-form-urlencoded' };
+    const attempt = request(`${app.base}/entrar`, { method: 'POST', localAddress: '127.0.0.2', headers });
+    attempt.end(body);
+    const [res] = await once(attempt, 'response');
+    res.resume();
+    return res.statusCode;
+  };
+  for (const status of [401, 401, 401, 429]) assert.equal(await fromElsewhere(), status);
+  assert.equal((await app.post('/entrar', { email: 'org@example.com', password: PASSWORD })).status, 303);
+});
+
+test('frena a quien prueba una clave contra muchas cuentas', async (t) => {
+  const app = await start(t, { limits: { loginsPerAddress: 2 } });
+  const attempt = (i: number) => app.post('/entrar', { email: `persona${i}@example.com`, password: 'mala' });
+  assert.deepEqual([(await attempt(1)).status, (await attempt(2)).status, (await attempt(3)).status], [401, 401, 429]);
+});
+
+test('un taller que ya empezó cierra su formulario y no recibe a nadie', async (t) => {
+  const app = await start(t);
+  const { share } = await app.organizer();
+  const key = await app.requestKey(share);
+  app.db.exec("UPDATE workshops SET starts_at = '2020-01-01T10:00'");
+  const page = await (await app.get(share)).text();
+  assert.match(page, /ya empezó/);
+  assert.doesNotMatch(page, /<form/);
+  const late = await app.post(share, { name: 'Ana', email: 'ana@example.com', requestKey: key });
+  assert.equal(late.status, 409);
+  assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM enrollments').get()!.n, 0);
+});
+
+test('la descarga es un .xlsx con una fila por persona y sin fórmulas', async (t) => {
   const app = await start(t);
   const { cookie, panel, share } = await app.organizer();
   await app.post(share, { name: '=HYPERLINK("x")', email: 'x@example.com', requestKey: await app.requestKey(share) });
-  const res = await app.get(`${panel}/lista.csv`, cookie, { 'accept-language': 'es-ES,es;q=0.9' });
-  const bytes = Buffer.from(await res.arrayBuffer());
-  assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
-  assert.match(res.headers.get('content-disposition')!, /attachment/);
-  assert.ok(bytes.toString('utf8').includes('"Dentro";"\'=HYPERLINK(""x"")";"x@example.com"'));
+  const res = await app.get(`${panel}/lista.xlsx`, cookie);
+  assert.match(res.headers.get('content-disposition')!, /attachment; filename="taller-\d+\.xlsx"/);
+  const sheet = unzip(Buffer.from(await res.arrayBuffer())).get('xl/worksheets/sheet1.xml')!;
+  assert.equal(sheet.match(/<row>/g)!.length, 2);
+  assert.match(sheet, />Dentro<.*>=HYPERLINK\("x"\)<.*>x@example\.com</);
+  assert.doesNotMatch(sheet, /<f>/);
 });
 
 test('peticiones raras reciben un error claro y no tumban el servidor', async (t) => {
@@ -213,7 +250,9 @@ test('frena las cuentas nuevas y las inscripciones seguidas desde una dirección
   const { share } = await app.organizer();
   assert.equal((await app.post('/registro', { email: 'b@example.com', password: PASSWORD })).status, 429);
   assert.equal((await app.enroll(share, 'ana')).status, 303);
-  assert.equal((await app.enroll(share, 'beto')).status, 429);
+  const slowed = await app.enroll(share, 'beto');
+  assert.equal(slowed.status, 429);
+  assert.match(await slowed.text(), /value="beto@example.com"/);
 });
 
 test('los errores al inscribirse se explican y conservan lo escrito', async (t) => {
@@ -238,7 +277,7 @@ test('los errores al inscribirse se explican y conservan lo escrito', async (t) 
 test('crear un taller o cambiar cupos con datos malos muestra el error y no cambia nada', async (t) => {
   const app = await start(t);
   const { cookie, panel } = await app.organizer();
-  const bad = await app.post('/panel/talleres', { name: 'Telar', startsAt: '2027-02-30T10:00', capacity: '3' }, cookie);
+  const bad = await app.post('/panel/talleres', { name: 'Telar', startsAt: `${NEXT_YEAR}-02-30T10:00`, capacity: '3' }, cookie);
   assert.equal(bad.status, 400);
   assert.match(await bad.text(), /fecha y hora válidas[\s\S]*value="Telar"/);
   const capacity = await app.post(`${panel}/cupos`, { capacity: '0' }, cookie);
