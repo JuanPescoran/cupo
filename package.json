@@ -1,0 +1,23 @@
+{
+  "name": "cupo",
+  "version": "1.0.0",
+  "description": "Talleres con pocos lugares: inscripción por enlace, lista de espera y nunca más gente de la que cabe.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.7"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc",
+    "backup": "node scripts/backup.ts",
+    "measure": "node scripts/measure.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
+}
