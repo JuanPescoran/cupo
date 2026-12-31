@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
 
 const PASSWORD = 'una frase larga de prueba';
+/** Las capturas que muestra el README. Se regeneran con CAPTURAS=1. */
+const README = ['panel-computadora.png', 'inscripcion-celular.png', 'confirmar-celular.png'];
 
 /** Nada se sale a lo ancho: en un celular no debe aparecer desplazamiento horizontal. */
 async function fits(page: Page) {
@@ -20,7 +22,8 @@ async function enroll(page: Page, share: string, name: string) {
 test('del registro a la promoción desde la lista de espera', async ({ page, browser }, info) => {
   const shot = async (name: string, target: Page = page) => {
     await fits(target);
-    if (process.env.CAPTURAS) await target.screenshot({ path: `docs/capturas/${name}-${info.project.name}.png`, fullPage: true });
+    const file = `${name}-${info.project.name}.png`;
+    if (process.env.CAPTURAS && README.includes(file)) await target.screenshot({ path: `docs/capturas/${file}` });
   };
 
   await page.goto('/');
