@@ -1,6 +1,6 @@
 import { type Db, transaction } from './db.ts';
 import { randomToken, sha256, TOKEN_PATTERN } from './security.ts';
-import { InvalidInput, parseCapacity, parseEmail, parseName, parseStartsAt, searchable } from './validation.ts';
+import { InvalidInput, localNow, parseCapacity, parseEmail, parseName, parseStartsAt, searchable } from './validation.ts';
 
 export type Status = 'confirmed' | 'waiting' | 'cancelled';
 export const PAGE_SIZE = 50;
@@ -74,20 +74,28 @@ function fillFreeSpots(db: Db, workshopId: number, capacity: number): void {
   ).run(workshopId, free);
 }
 
-export type EnrollResult = { kind: 'ok'; token: string } | { kind: 'duplicate' } | { kind: 'not-found' };
+export type EnrollResult = { kind: 'ok'; token: string } | { kind: 'duplicate' } | { kind: 'closed' } | { kind: 'not-found' };
+
+/** Un taller que ya empezó no recibe a nadie más. */
+export const hasStarted = (startsAt: string, now = localNow()) => startsAt <= now;
 
 /**
  * Inscribe a una persona. `requestKey` es un valor aleatorio que viaja oculto en el formulario:
  * el enlace personal sale de él, así que un doble clic lleva al mismo enlace sin que la base lo guarde en claro.
  */
-export function enroll(db: Db, code: string, input: { name: string; email: string; requestKey: string }): EnrollResult {
+export function enroll(
+  db: Db,
+  code: string,
+  input: { name: string; email: string; requestKey: string },
+  now = localNow(),
+): EnrollResult {
   const name = parseName(input.name);
   const email = parseEmail(input.email);
   if (!TOKEN_PATTERN.test(input.requestKey)) throw new InvalidInput('El formulario venció. Recarga la página.');
 
   return transaction(db, (): EnrollResult => {
-    const workshop = db.prepare('SELECT id, capacity FROM workshops WHERE code = ?').get(code) as
-      | { id: number; capacity: number }
+    const workshop = db.prepare('SELECT id, capacity, starts_at AS startsAt FROM workshops WHERE code = ?').get(code) as
+      | { id: number; capacity: number; startsAt: string }
       | undefined;
     if (!workshop) return { kind: 'not-found' };
 
@@ -100,6 +108,7 @@ export function enroll(db: Db, code: string, input: { name: string; email: strin
       .prepare("SELECT token_hash FROM enrollments WHERE workshop_id = ? AND email = ? AND status <> 'cancelled'")
       .get(workshop.id, email) as { token_hash: string } | undefined;
     if (active) return active.token_hash === sha256(token) ? { kind: 'ok', token } : { kind: 'duplicate' };
+    if (hasStarted(workshop.startsAt, now)) return { kind: 'closed' };
 
     const status: Status = countConfirmed(db, workshop.id) < workshop.capacity ? 'confirmed' : 'waiting';
     db.prepare(

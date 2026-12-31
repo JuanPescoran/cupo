@@ -117,7 +117,7 @@ ${
   <button>Buscar</button>
   ${query && html`<a href="/panel/talleres/${w.id}">Ver todos</a>`}
 </form>
-<p><a class="button" href="/panel/talleres/${w.id}/lista.csv">Descargar lista para Excel</a></p>
+<p><a class="button" href="/panel/talleres/${w.id}/lista.xlsx">Descargar lista para Excel</a></p>
 ${SECTIONS.map(({ status, title, param, empty }) => {
   const { rows, total, page, pages: count } = pages[status];
   return html`<section>

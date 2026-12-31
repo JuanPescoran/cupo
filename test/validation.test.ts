@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   InvalidInput,
+  localNow,
   parseCapacity,
   parseEmail,
   parseName,
@@ -14,7 +15,9 @@ test('el nombre se recorta, se une en NFC y admite hasta 80 caracteres', () => {
   assert.equal(parseName('  Ana    María  '), 'Ana María');
   assert.equal(parseName('Jose\u0301'), 'José');
   assert.equal(parseName('x'.repeat(80)).length, 80);
-  for (const name of ['', 'x'.repeat(81), 'a\tb', 'a\u0000b', 'a\u2028b']) {
+  assert.equal(parseName('An\u200Ba'), 'Ana');
+  assert.equal(parseName('👩\u200D🏫 Rosa'), '👩\u200D🏫 Rosa');
+  for (const name of ['', '\u200B', '\u3164', 'x'.repeat(81), 'a\tb', 'a\u0000b', 'a\u2028b']) {
     assert.throws(() => parseName(name), InvalidInput, JSON.stringify(name));
   }
 });
@@ -23,7 +26,7 @@ test('el correo se normaliza y tiene un largo máximo de 254', () => {
   assert.equal(parseEmail('  Ana@Example.COM '), 'ana@example.com');
   const domain = '@example.com';
   assert.equal(parseEmail('a'.repeat(254 - domain.length) + domain).length, 254);
-  for (const email of ['a'.repeat(255 - domain.length) + domain, 'a@b', 'a b@c.de', 'a@@c.de', 'a\u0000@c.de', '']) {
+  for (const email of ['a'.repeat(255 - domain.length) + domain, 'a@b', 'a b@c.de', 'a@@c.de', 'a\u0000@c.de', 'a\u200Bb@c.de', 'a\u00ADb@c.de', '']) {
     assert.throws(() => parseEmail(email), InvalidInput, JSON.stringify(email));
   }
 });
@@ -44,11 +47,18 @@ test('los cupos aceptan los extremos 1 y 10000', () => {
 });
 
 test('la fecha tiene que existir en el calendario', () => {
-  assert.equal(parseStartsAt('2028-02-29T23:59'), '2028-02-29T23:59');
+  const now = '2026-12-31T12:00';
+  assert.equal(parseStartsAt('2028-02-29T23:59', now), '2028-02-29T23:59');
   for (const value of ['2027-02-29T10:00', '2027-04-31T10:00', '2027-13-01T10:00', '2027-01-01T24:00', '2027-01-01T10:60',
     '2027-01-01 10:00', '2027-01-01T10:00:00', '1999-01-01T10:00', '']) {
-    assert.throws(() => parseStartsAt(value), InvalidInput, value);
+    assert.throws(() => parseStartsAt(value, now), InvalidInput, value);
   }
+});
+
+test('la fecha tiene que estar por venir', () => {
+  assert.throws(() => parseStartsAt('2027-03-05T18:30', '2027-03-05T18:30'), /ya pasaron/);
+  assert.equal(parseStartsAt('2027-03-05T18:31', '2027-03-05T18:30'), '2027-03-05T18:31');
+  assert.equal(localNow(new Date(2027, 2, 5, 8, 5, 59)), '2027-03-05T08:05');
 });
 
 test('searchable quita tildes y mayúsculas', () => {

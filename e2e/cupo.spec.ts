@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
 
 const PASSWORD = 'una frase larga de prueba';
+const NEXT_YEAR = new Date().getFullYear() + 1;
 /** Las capturas que muestra el README. Se regeneran con CAPTURAS=1. */
 const README = ['panel-computadora.png', 'inscripcion-celular.png', 'confirmar-celular.png'];
 
@@ -33,7 +34,7 @@ test('del registro a la promoción desde la lista de espera', async ({ page, bro
   await page.getByRole('button', { name: 'Crear cuenta' }).click();
 
   await page.getByLabel('Nombre').fill('Taller de cerámica para principiantes');
-  await page.getByLabel('Fecha y hora').fill('2027-03-05T18:30');
+  await page.getByLabel('Fecha y hora').fill(`${NEXT_YEAR}-03-05T18:30`);
   await page.getByLabel('Cupos').fill('1');
   await page.getByRole('button', { name: 'Crear taller' }).click();
   const panel = page.url();
@@ -77,9 +78,10 @@ test('del registro a la promoción desde la lista de espera', async ({ page, bro
 
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Descargar lista para Excel' }).click();
-  const csv = await readFile(await (await download).path(), 'utf8');
-  expect(csv).toContain('caro@example.com');
-  expect(csv).toContain('ana@example.com');
+  // El .xlsx va sin comprimir, así que su texto se lee directo.
+  const file = await readFile(await (await download).path(), 'utf8');
+  expect(file).toContain('caro@example.com');
+  expect(file).toContain('ana@example.com');
 });
 
 test('se puede inscribir usando solo el teclado', async ({ page }, info) => {
@@ -91,7 +93,7 @@ test('se puede inscribir usando solo el teclado', async ({ page }, info) => {
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Mis talleres' })).toBeVisible();
   await page.getByLabel('Nombre').fill('Huerto');
-  await page.getByLabel('Fecha y hora').fill('2027-04-01T10:00');
+  await page.getByLabel('Fecha y hora').fill(`${NEXT_YEAR}-04-01T10:00`);
   await page.getByLabel('Cupos').fill('3');
   await page.keyboard.press('Enter');
   await page.goto(await page.getByLabel('Enlace para inscribirse').inputValue());

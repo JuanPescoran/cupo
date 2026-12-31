@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { authenticate, createSession, deleteSession, register, SESSION_SECONDS, sessionUser, type User } from './accounts.ts';
-import { separatorFor, toCsv } from './csv.ts';
 import type { Db } from './db.ts';
 import { cookie, HttpError, isSameOrigin, readForm, redirect, send, sendHtml } from './http.ts';
 import { logFailure } from './log.ts';
@@ -23,10 +22,14 @@ import {
   publicWorkshop,
   type Status,
 } from './workshops.ts';
+import { buildXlsx, XLSX_TYPE } from './xlsx.ts';
 
 export interface Limits {
   signupsPerHour: number;
+  /** De una dirección contra una misma cuenta. */
   loginsPer15Minutes: number;
+  /** De una dirección contra cualquier cuenta. */
+  loginsPerAddress: number;
   enrollmentsPerMinute: number;
 }
 
@@ -56,9 +59,17 @@ export function createApp(db: Db, options: Options = {}): RequestListener {
   const sessionCookie = (value: string, maxAge: number) =>
     `session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 
-  const limits: Limits = { signupsPerHour: 20, loginsPer15Minutes: 10, enrollmentsPerMinute: 60, ...options.limits };
+  const limits: Limits = {
+    signupsPerHour: 20,
+    loginsPer15Minutes: 10,
+    loginsPerAddress: 100,
+    // Holgado a propósito: en un aula todos salen por la misma dirección.
+    enrollmentsPerMinute: 300,
+    ...options.limits,
+  };
   const signups = rateLimiter(limits.signupsPerHour, 60 * 60_000);
   const logins = rateLimiter(limits.loginsPer15Minutes, 15 * 60_000);
+  const loginsByAddress = rateLimiter(limits.loginsPerAddress, 15 * 60_000);
   const enrollments = rateLimiter(limits.enrollmentsPerMinute, 60_000);
   const tooMany = () => new HttpError(429, 'Demasiados intentos seguidos. Espera unos minutos.');
   const address = (req: IncomingMessage) => req.socket.remoteAddress ?? '';
@@ -121,11 +132,13 @@ export function createApp(db: Db, options: Options = {}): RequestListener {
     ['POST', /^\/entrar$/, async ({ req, res }) => {
       const form = await readForm(req);
       const email = (form.get('email') ?? '').trim().toLowerCase().slice(0, 254);
-      // Se cuenta por cuenta y no por dirección: cambiar de red no da intentos nuevos.
-      if (!logins.allow(email)) throw tooMany();
+      // Se cuenta por dirección y cuenta: si fuera solo por cuenta, cualquiera que sepa el correo
+      // del organizador lo dejaría fuera con diez claves malas.
+      const attempts = `${address(req)} ${email}`;
+      if (!loginsByAddress.allow(address(req)) || !logins.allow(attempts)) throw tooMany();
       const userId = await authenticate(db, email, (form.get('password') ?? '').slice(0, 1024));
       if (userId === undefined) return sendHtml(res, 401, accessPage('entrar', 'Correo o clave incorrectos.', email));
-      logins.reset(email);
+      logins.reset(attempts);
       startSession(res, userId);
     }],
     ['POST', /^\/salir$/, ({ req, res }) => {
@@ -162,7 +175,7 @@ export function createApp(db: Db, options: Options = {}): RequestListener {
         showWorkshop(context, user, 400, { error: error.message });
       }
     })],
-    ['GET', /^\/panel\/talleres\/(\d{1,15})\/lista\.csv$/, signedIn(({ req, res, param }, user) => {
+    ['GET', /^\/panel\/talleres\/(\d{1,15})\/lista\.xlsx$/, signedIn(({ res, param }, user) => {
       const workshop = requireWorkshop(user, param);
       // sv-SE escribe la fecha local como 2027-03-05 18:30:00, que Excel reconoce.
       const local = (iso: string | null) => (iso ? new Date(iso).toLocaleString('sv-SE') : '');
@@ -174,8 +187,8 @@ export function createApp(db: Db, options: Options = {}): RequestListener {
         local(e.cancelledAt),
       ]);
       const header = ['Estado', 'Nombre', 'Correo', 'Se inscribió', 'Canceló'];
-      send(res, 200, 'text/csv; charset=utf-8', toCsv([header, ...rows], separatorFor(req.headers['accept-language'])), {
-        'Content-Disposition': `attachment; filename="taller-${workshop.id}.csv"`,
+      send(res, 200, XLSX_TYPE, buildXlsx([header, ...rows]), {
+        'Content-Disposition': `attachment; filename="taller-${workshop.id}.xlsx"`,
       });
     })],
 
@@ -186,16 +199,17 @@ export function createApp(db: Db, options: Options = {}): RequestListener {
     }],
     ['POST', /^\/t\/([A-Za-z0-9_-]{43})$/, async ({ req, res, param }) => {
       const form = await readForm(req);
-      if (!enrollments.allow(address(req))) throw tooMany();
       const input = { name: form.get('name') ?? '', email: form.get('email') ?? '', requestKey: form.get('requestKey') ?? '' };
       const again = (status: number, message: string) => {
         const workshop = publicWorkshop(db, param);
         if (!workshop) throw NOT_FOUND();
         sendHtml(res, status, enrollPage(workshop, randomToken(), message, input));
       };
+      if (!enrollments.allow(address(req))) return again(429, 'Hay muchas inscripciones seguidas desde esta red. Espera un minuto y vuelve a enviar.');
       try {
         const result = enroll(db, param, input);
         if (result.kind === 'not-found') throw NOT_FOUND();
+        if (result.kind === 'closed') return again(409, '');
         if (result.kind === 'duplicate') {
           return again(409, 'Ese correo ya está inscrito en este taller. Usa el enlace personal que recibiste al inscribirte.');
         }

@@ -54,7 +54,7 @@ src/
   security.ts     Argon2id, enlaces aleatorios, límite de intentos
   http.ts         cabeceras, formularios y origen de la petición
   validation.ts   reglas de los datos
-  csv.ts          la descarga para Excel
+  xlsx.ts         la descarga para Excel
   views/          HTML generado en el servidor, con escape automático
 ```
 
@@ -97,6 +97,6 @@ Guarda una copia en `backups/`, aunque la aplicación esté en uso. Para restaur
 - Sin correo no se comprueba que quien se inscribe sea dueño de ese correo, y el formulario dice si un correo ya está en el taller.
 - Quien pierde su enlace personal no puede recuperarlo.
 - No hay recuperación de clave, ni edición o borrado de talleres.
-- La fecha y hora se muestran tal como se escribieron, sin zonas horarias. La inscripción no se cierra sola al pasar la fecha.
-- Los límites de inscripciones (60 por minuto) y de cuentas nuevas (20 por hora) son por dirección IP: detrás de un proxy, todos comparten la misma.
-- Los límites de intentos viven en memoria. Diez claves malas seguidas bloquean esa cuenta 15 minutos.
+- La fecha y hora se muestran tal como se escribieron, sin zonas horarias. La inscripción se cierra cuando esa hora llega en el reloj de la computadora donde corre Cupo.
+- Los límites de inscripciones (300 por minuto) y de cuentas nuevas (20 por hora) son por dirección IP: detrás de un proxy, todos comparten la misma.
+- Los límites de intentos viven en memoria. Diez claves malas seguidas contra una cuenta frenan 15 minutos a esa dirección, no a las demás: así nadie deja fuera al organizador. A cambio, un ataque repartido entre muchas direcciones no se frena.

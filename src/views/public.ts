@@ -1,4 +1,4 @@
-import type { Ticket, WorkshopSummary } from '../workshops.ts';
+import { hasStarted, type Ticket, type WorkshopSummary } from '../workshops.ts';
 import { html } from './html.ts';
 import { alert, formatDate, layout } from './layout.ts';
 
@@ -8,6 +8,14 @@ export function enrollPage(
   error?: string,
   form: { name?: string; email?: string } = {},
 ) {
+  if (hasStarted(w.startsAt)) {
+    return layout(
+      w.name,
+      html`<h1>${w.name}</h1>
+<p class="muted">${formatDate(w.startsAt)}</p>
+<p role="status"><strong>Este taller ya empezó y no recibe más inscripciones.</strong></p>`,
+    );
+  }
   const free = w.capacity - w.confirmed;
   return layout(
     w.name,
