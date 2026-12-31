@@ -13,7 +13,7 @@ export function enrollPage(
     w.name,
     html`<h1>${w.name}</h1>
 <p class="muted">${formatDate(w.startsAt)}</p>
-<p><strong>${free > 0 ? `Quedan ${free} de ${w.capacity} cupos.` : 'Taller lleno: puedes anotarte en la lista de espera.'}</strong></p>
+<p><strong>${free > 0 ? `${free === 1 ? 'Queda 1' : `Quedan ${free}`} de ${w.capacity === 1 ? '1 cupo' : `${w.capacity} cupos`}.` : 'Taller lleno: puedes anotarte en la lista de espera.'}</strong></p>
 ${alert(error)}
 <form method="post" action="/t/${w.code}" class="card">
   <input type="hidden" name="requestKey" value="${requestKey}">

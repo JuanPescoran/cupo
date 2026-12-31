@@ -68,6 +68,8 @@ export const SECTIONS: { status: Status; title: string; param: string; empty: st
 
 const person = (e: Enrollment) => html`<li><strong>${e.name}</strong> <span>${e.email}</span></li>`;
 
+const seats = (capacity: string) => (Number(capacity) === 1 ? '1 cupo' : `${Number(capacity)} cupos`);
+
 export interface WorkshopView {
   workshop: WorkshopSummary;
   shareUrl: string;
@@ -99,11 +101,11 @@ ${alert(view.error)}
 ${
   confirm
     ? html`<form method="post" action="/panel/talleres/${w.id}/cupos" class="card alert" role="alert">
-  <p>Con ${confirm.capacity} cupos, ${confirm.moved} ${confirm.moved === 1 ? 'persona que ya estaba dentro pasa' : 'personas que ya estaban dentro pasan'}
+  <p>Con ${seats(confirm.capacity)}, ${confirm.moved} ${confirm.moved === 1 ? 'persona que ya estaba dentro pasa' : 'personas que ya estaban dentro pasan'}
   al inicio de la lista de espera: ${confirm.moved === 1 ? 'la última en inscribirse' : 'las últimas en inscribirse'}. Avísales, porque Cupo no envía correos.</p>
   <input type="hidden" name="capacity" value="${confirm.capacity}">
   <input type="hidden" name="accept" value="${confirm.moved}">
-  <button>Sí, cambiar a ${confirm.capacity} cupos</button> <a href="/panel/talleres/${w.id}">No cambiar</a>
+  <button>Sí, cambiar a ${seats(confirm.capacity)}</button> <a href="/panel/talleres/${w.id}">No cambiar</a>
 </form>`
     : html`<form method="post" action="/panel/talleres/${w.id}/cupos" class="inline">
   <label>Cupos <input type="number" name="capacity" value="${w.capacity}" required min="1" max="${CAPACITY_MAX}"></label>
